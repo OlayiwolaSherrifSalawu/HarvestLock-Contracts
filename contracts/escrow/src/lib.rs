@@ -10658,14 +10658,15 @@ impl EscrowContract {
             return Err(Error::YieldNotConfigured);
         };
         let ys = Self::load_yield(env);
+        let terminal_leftover =
+            TERMINAL.contains(&c.status) && (ys.principal_supplied > 0 || ys.yield_held > 0);
         // Accrued yield that a short-paying pool kept back at the terminal
         // unwind is in neither `principal_supplied` nor `yield_held`, so the
-        // pool is asked too; without that, the yield would be stranded (#437).
-        let terminal_leftover = TERMINAL.contains(&c.status)
-            && (ys.principal_supplied > 0
-                || ys.yield_held > 0
-                || Self::pool_value(env, &cfg).is_some_and(|v| v > 0));
-        if ys.pending.is_empty() && !terminal_leftover {
+        // pool is asked too, only when nothing else allows the retry; without
+        // that, the yield would be stranded (#437).
+        let pool_leftover =
+            || TERMINAL.contains(&c.status) && Self::pool_value(env, &cfg).is_some_and(|v| v > 0);
+        if ys.pending.is_empty() && !terminal_leftover && !pool_leftover() {
             return Err(Error::NoPendingWithdrawal);
         }
         Ok(())

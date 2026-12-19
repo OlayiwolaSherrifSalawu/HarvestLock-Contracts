@@ -45,7 +45,7 @@ use common::{
     world_in_with_terms, Terms, World, CONTRACTED_QUANTITY, DELIVERY_WINDOW, REMAINDER_WINDOW,
     WINDOW,
 };
-use harvestlock_escrow::{LossBearer, Status, YieldConfig, YieldRecipient};
+use harvestlock_escrow::{Error, LossBearer, Status, YieldConfig, YieldRecipient};
 use proptest::prelude::*;
 use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger as _};
 use soroban_sdk::{Address, Env};
@@ -673,4 +673,20 @@ fn yield_left_in_a_short_paying_pool_is_retrievable_after_a_terminal_path() {
     let ys = y.w.contract.get_yield_state();
     assert_eq!(ys.yield_distributed, 1);
     assert!(conserved(&y));
+}
+
+/// The other side of the fix: once a terminal commitment is fully drained,
+/// with nothing queued and an empty pool position, there is nothing to retry.
+#[test]
+fn retry_withdrawal_refuses_on_a_drained_terminal_commitment() {
+    let y = YieldTwin::new(YieldRecipient::Buyer, LossBearer::Buyer, 10_000);
+    y.w.contract.lock();
+    assert!(call(&y.w, &Life::Cancel));
+    assert_eq!(y.w.status(), Status::Cancelled);
+    assert_eq!(y.position(), 0);
+    assert!(y.w.contract.get_yield_state().pending.is_empty());
+    assert_eq!(
+        y.w.contract.try_retry_withdrawal(),
+        Err(Ok(Error::NoPendingWithdrawal))
+    );
 }
